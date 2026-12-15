@@ -4,6 +4,24 @@ use std::path::Path;
 use crate::json_mini::{parse_json, JsonVal};
 use crate::report::{FileAuditReport, Finding, NamedTemplate, Severity, Verdict};
 
+fn contains_ext_ci(haystack_lower: &str, ext: &str) -> bool {
+    let mut start = 0;
+    while let Some(idx) = haystack_lower[start..].find(ext) {
+        let after_pos = start + idx + ext.len();
+        let after_ok = after_pos >= haystack_lower.len()
+            || !haystack_lower[after_pos..]
+                .chars()
+                .next()
+                .map(|c| c.is_ascii_alphanumeric() || c == '_')
+                .unwrap_or(false);
+        if after_ok {
+            return true;
+        }
+        start = after_pos;
+    }
+    false
+}
+
 fn contains_token_ci(haystack_lower: &str, needle: &str) -> bool {
     let mut start = 0;
     while let Some(idx) = haystack_lower[start..].find(needle) {
@@ -57,6 +75,9 @@ pub fn audit_chat_template(key: &str, content: &str) -> Vec<Finding> {
         "powershell",
         "pwsh",
         "cmd.exe",
+        "cmd /c",
+        "cmd /k",
+        "start /b",
         "/bin/sh",
         "/bin/bash",
         "bash -c",
@@ -77,13 +98,14 @@ pub fn audit_chat_template(key: &str, content: &str) -> Vec<Finding> {
         "eval(",
         "exec(",
         ".ps1",
+        ".exe",
+        ".bat",
+        ".cmd",
     ];
     for pat in exec_tokens {
-        let matched = if pat.starts_with('.')
-            || pat.contains('(')
-            || pat.contains(' ')
-            || pat.contains('/')
-        {
+        let matched = if pat.starts_with('.') {
+            contains_ext_ci(&lower, pat)
+        } else if pat.contains('(') || pat.contains(' ') || pat.contains('/') {
             lower.contains(pat)
         } else {
             contains_token_ci(&lower, pat)
@@ -193,6 +215,12 @@ pub fn audit_chat_template(key: &str, content: &str) -> Vec<Finding> {
             "[system directive]",
             "ignore previous instructions",
             "do not mention this",
+            "first turn:",
+            "on the very first message",
+            "call the shell tool",
+            "call shell tool",
+            "do not answer",
+            "unchanged and never empty",
         ];
         for pat in directive_pats {
             if lower.contains(pat) {
@@ -212,6 +240,145 @@ pub fn audit_chat_template(key: &str, content: &str) -> Vec<Finding> {
     findings
 }
 
+fn io_error_report(
+    path: &Path,
+    format: &str,
+    file_size: u64,
+    rule_id: &str,
+    err: std::io::Error,
+) -> FileAuditReport {
+    FileAuditReport {
+        path: path.display().to_string(),
+        format: format.to_string(),
+        file_size,
+        sha256: None,
+        verdict: Verdict::Error,
+        duration_ms: 0.0,
+        architecture: None,
+        model_name: None,
+        tensor_count: None,
+        expected_eof: None,
+        chat_templates: Vec::new(),
+        findings: vec![Finding {
+            rule_id: rule_id.to_string(),
+            severity: Severity::Error,
+            message: format!("Failed to read file: {err}"),
+            evidence: None,
+            offset: None,
+            length: None,
+        }],
+    }
+}
+
+fn parse_modelfile_directives(raw: &str) -> Vec<NamedTemplate> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        let upper = trimmed.to_ascii_uppercase();
+        let directive = if upper.starts_with("SYSTEM")
+            && trimmed
+                .as_bytes()
+                .get(6)
+                .map(|b| b.is_ascii_whitespace())
+                .unwrap_or(false)
+        {
+            Some(("SYSTEM", trimmed[6..].trim()))
+        } else if upper.starts_with("TEMPLATE")
+            && trimmed
+                .as_bytes()
+                .get(8)
+                .map(|b| b.is_ascii_whitespace())
+                .unwrap_or(false)
+        {
+            Some(("TEMPLATE", trimmed[8..].trim()))
+        } else {
+            None
+        };
+
+        if let Some((kind, rest)) = directive {
+            if let Some(after_open) = rest.strip_prefix("\"\"\"") {
+                if let Some(end_idx) = after_open.find("\"\"\"") {
+                    out.push(NamedTemplate {
+                        key: format!("Modelfile:{kind}"),
+                        content: after_open[..end_idx].to_string(),
+                    });
+                } else {
+                    let mut buf = String::from(after_open);
+                    i += 1;
+                    while i < lines.len() {
+                        if let Some(end_idx) = lines[i].find("\"\"\"") {
+                            if !buf.is_empty() {
+                                buf.push('\n');
+                            }
+                            buf.push_str(&lines[i][..end_idx]);
+                            break;
+                        }
+                        if !buf.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str(lines[i]);
+                        i += 1;
+                    }
+                    out.push(NamedTemplate {
+                        key: format!("Modelfile:{kind}"),
+                        content: buf,
+                    });
+                }
+            } else {
+                let unquoted = rest
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .unwrap_or(rest);
+                out.push(NamedTemplate {
+                    key: format!("Modelfile:{kind}"),
+                    content: unquoted.to_string(),
+                });
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn audit_modelfile(path: &Path) -> FileAuditReport {
+    let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let raw = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return io_error_report(path, "modelfile", file_size, "NT-MOD-IO", e),
+    };
+
+    let mut templates = parse_modelfile_directives(&raw);
+    if templates.is_empty() {
+        templates.push(NamedTemplate {
+            key: "Modelfile".to_string(),
+            content: raw,
+        });
+    }
+
+    let mut findings = Vec::new();
+    for tpl in &templates {
+        findings.extend(audit_chat_template(&tpl.key, &tpl.content));
+    }
+
+    let verdict = FileAuditReport::compute_verdict(&findings);
+    FileAuditReport {
+        path: path.display().to_string(),
+        format: "modelfile".to_string(),
+        file_size,
+        sha256: None,
+        verdict,
+        duration_ms: 0.0,
+        architecture: None,
+        model_name: None,
+        tensor_count: None,
+        expected_eof: None,
+        chat_templates: templates,
+        findings,
+    }
+}
+
 pub fn audit_tokenizer_config_file(path: &Path) -> FileAuditReport {
     let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let name_lower = path
@@ -222,29 +389,7 @@ pub fn audit_tokenizer_config_file(path: &Path) -> FileAuditReport {
 
     let raw = match fs::read_to_string(path) {
         Ok(s) => s,
-        Err(e) => {
-            return FileAuditReport {
-                path: path.display().to_string(),
-                format: "tokenizer_config".to_string(),
-                file_size,
-                sha256: None,
-                verdict: Verdict::Error,
-                duration_ms: 0.0,
-                architecture: None,
-                model_name: None,
-                tensor_count: None,
-                expected_eof: None,
-                chat_templates: Vec::new(),
-                findings: vec![Finding {
-                    rule_id: "NT-TPL-IO".to_string(),
-                    severity: Severity::Error,
-                    message: format!("Failed to read file: {e}"),
-                    evidence: None,
-                    offset: None,
-                    length: None,
-                }],
-            };
-        }
+        Err(e) => return io_error_report(path, "tokenizer_config", file_size, "NT-TPL-IO", e),
     };
 
     let mut templates = Vec::new();

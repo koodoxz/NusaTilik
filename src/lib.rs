@@ -40,7 +40,7 @@ pub fn is_supported_model_file(path: &Path) -> bool {
     let lower = name.to_ascii_lowercase();
     if matches!(
         lower.as_str(),
-        "tokenizer_config.json" | "chat_template.jinja" | "chat_template.json"
+        "tokenizer_config.json" | "chat_template.jinja" | "chat_template.json" | "modelfile"
     ) {
         return true;
     }
@@ -49,7 +49,7 @@ pub fn is_supported_model_file(path: &Path) -> bool {
             .and_then(|s| s.to_str())
             .map(|s| s.to_ascii_lowercase())
             .as_deref(),
-        Some("gguf" | "safetensors" | "pt" | "pth" | "bin" | "pkl" | "ckpt")
+        Some("gguf" | "safetensors" | "pt" | "pth" | "bin" | "pkl" | "ckpt" | "modelfile")
     )
 }
 
@@ -113,6 +113,8 @@ pub fn audit_single_file(path: &Path, verify_sha256: Option<&str>) -> FileAuditR
         "tokenizer_config.json" | "chat_template.jinja" | "chat_template.json"
     ) {
         template_audit::audit_tokenizer_config_file(path)
+    } else if name_lower == "modelfile" || ext_lower == "modelfile" {
+        template_audit::audit_modelfile(path)
     } else {
         FileAuditReport {
             path: path.display().to_string(),

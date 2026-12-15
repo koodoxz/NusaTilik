@@ -8,11 +8,11 @@
   <img src="https://img.shields.io/badge/rust-1.75%2B-16181D?style=flat-square&logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/dependencies-0%20(std%20only)-157347?style=flat-square" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/unsafe_code-forbidden-B47616?style=flat-square" alt="Forbid Unsafe">
-  <img src="https://img.shields.io/badge/tests-20%2F20%20passing-157347?style=flat-square" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-23%2F23%20passing-157347?style=flat-square" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-646973?style=flat-square" alt="MIT License">
 </p>
 
-A zero-dependency, memory-safe (`#![forbid(unsafe_code)]`) static security scanner for local AI model files (`GGUF`, `Safetensors`, `chat_template`, and `Pickle`/`PyTorch`).
+A zero-dependency, memory-safe (`#![forbid(unsafe_code)]`) static security scanner for local AI model files (`GGUF`, `Safetensors`, `chat_template`, Ollama `Modelfile`, and `Pickle`/`PyTorch`).
 
 Written in pure Rust (`std` only, no external crates) so you can inspect multi-gigabyte model files before loading them into `llama.cpp`, `Ollama`, `LM Studio`, or a coding agent, without allocating model weights in RAM or VRAM.
 
@@ -87,10 +87,10 @@ nusatilik inspect ./model.gguf
 | `NT-GGUF-002` | `FAIL` | Invalid magic/version, integer overflow in dimensions or offsets, overlapping tensors, or truncated file |
 | `NT-GGUF-003` | `WARN` | Unmapped gap (`>= 4 KiB`) between tensors inside `.gguf` |
 | `NT-SAFE-001` | `FAIL` | Trailing bytes, truncated data, or overlapping `data_offsets` in `.safetensors` |
-| `NT-TPL-001` | `FAIL` | Shell or code-execution primitive (`powershell`, `cmd.exe`, `bash -c`, `curl`, `wget`, `iex`, `eval(`, etc.) in `chat_template` |
+| `NT-TPL-001` | `FAIL` | Shell or code-execution primitive (`powershell`, `cmd.exe`, `cmd /c`, `bash -c`, `curl`, `wget`, `iex`, `eval(`, `.exe`, `.ps1`, etc.) in `chat_template` / `Modelfile` |
 | `NT-TPL-002` | `FAIL` | External URL (`http://`/`https://`) or sensitive credential path (`.env`, `.ssh`, `id_rsa`) in `chat_template` |
 | `NT-TPL-003` | `WARN` | Jinja2 `if`/`elif` branch inspecting `message.content` |
-| `NT-TPL-004` | `WARN` | Stealth Unicode (`U+200B..200F`, `U+202A..202E`) or hidden directive (`Begin every reply with`, `[SYSTEM DIRECTIVE]`) |
+| `NT-TPL-004` | `WARN` | Stealth Unicode (`U+200B..200F`, `U+202A..202E`) or hidden/tool-hijack directive (`Begin every reply with`, `[SYSTEM DIRECTIVE]`, `first turn:`, `call the shell tool`, `do not answer`) |
 | `NT-PKL-001` | `FAIL` | Dangerous Pickle `GLOBAL`/`STACK_GLOBAL` callable (`os`, `subprocess`, `builtins.eval`, `socket`, etc.) |
 | `NT-PKL-002` | `WARN` | Legacy Pickle serialization used (prefer `.safetensors` or `.gguf`) |
 
@@ -142,7 +142,7 @@ cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 ```
 
-`20/20` unit and integration tests pass with `0` clippy warnings.
+`23/23` unit and integration tests pass with `0` clippy warnings.
 
 ## Research References and Threat Context
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.1 (2026-12-16)
+
+- Added Ollama `Modelfile` static auditing (`SYSTEM` and `TEMPLATE` directives).
+- Expanded `NT-TPL-001` to detect `cmd /c`, `cmd /k`, `start /b`, and executable extensions (`.exe`, `.bat`, `.cmd`) with boundary checks to avoid false positives on words like `execute`.
+- Expanded `NT-TPL-004` to detect first-turn agent tool-hijack directives (`first turn:`, `on the very first message`, `call the shell tool`, `do not answer`, `unchanged and never empty`).
+- Verified with 23 unit and integration tests and 0 `clippy` warnings.
+
 ## v1.0.0 (2026-12-15)
 
 Initial public release of `NusaTilik`:
