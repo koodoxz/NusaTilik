@@ -156,4 +156,4 @@ cargo clippy --all-targets -- -D warnings
 ---
 
 ## Companion Project
-- [`NusaSLM`](../NusaSLM): 33.5M-parameter Llama-3-class Small Language Model trained from scratch and exported natively to `GGUF`.
+- [`NusaSLM`](https://github.com/koodoxz/NusaSLM): 33.5M-parameter Llama-3-class Small Language Model trained from scratch and exported natively to `GGUF`.
