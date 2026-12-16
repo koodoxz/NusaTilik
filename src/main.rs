@@ -15,6 +15,10 @@ fn main() -> ExitCode {
     };
 
     match cli {
+        Commands::Version => {
+            println!("nusatilik {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         Commands::Scan {
             path,
             json,

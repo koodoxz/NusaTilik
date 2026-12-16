@@ -14,6 +14,7 @@ pub enum Commands {
         file: PathBuf,
         json: bool,
     },
+    Version,
 }
 
 pub fn parse_args<I>(args: I) -> Result<Commands, String>
@@ -27,6 +28,9 @@ where
     };
     if sub == "--help" || sub == "-h" {
         return Err(usage());
+    }
+    if sub == "--version" || sub == "-V" {
+        return Ok(Commands::Version);
     }
     match sub.as_str() {
         "scan" => {
@@ -100,7 +104,11 @@ where
 }
 
 pub fn usage() -> String {
-    "NusaTilik v1.0.0 — Pre-Flight Static Security Scanner for Local AI Models\n\n\
-USAGE:\n  nusatilik scan <PATH> [--json] [--strict] [--show-template] [--verify-sha256 <HEX>] [--max-depth <N>]\n  nusatilik inspect <FILE> [--json]\n"
-        .to_string()
+    concat!(
+        "NusaTilik v",
+        env!("CARGO_PKG_VERSION"),
+        " — Pre-Flight Static Security Scanner for Local AI Models\n\n\
+USAGE:\n  nusatilik scan <PATH> [--json] [--strict] [--show-template] [--verify-sha256 <HEX>] [--max-depth <N>]\n  nusatilik inspect <FILE> [--json]\n  nusatilik --version\n"
+    )
+    .to_string()
 }

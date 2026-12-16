@@ -88,3 +88,16 @@ fn cli_inspect_prints_gguf_anatomy_and_template() {
     assert!(stdout.contains("tokenizer.chat_template"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_version_flag_prints_package_version() {
+    let bin = env!("CARGO_BIN_EXE_nusatilik");
+    let out = Command::new(bin).args(["--version"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(env!("CARGO_PKG_VERSION")),
+        "expected version {}, got {stdout}",
+        env!("CARGO_PKG_VERSION")
+    );
+}
