@@ -1,9 +1,11 @@
+use crate::discovery::StoreKind;
 use std::path::PathBuf;
 
 #[derive(Debug)]
 pub enum Commands {
     Scan {
-        path: PathBuf,
+        path: Option<PathBuf>,
+        stores: Vec<StoreKind>,
         json: bool,
         strict: bool,
         show_template: bool,
@@ -35,13 +37,27 @@ where
     match sub.as_str() {
         "scan" => {
             let mut path: Option<PathBuf> = None;
+            let mut stores: Vec<StoreKind> = Vec::new();
             let mut json = false;
             let mut strict = false;
             let mut show_template = false;
             let mut verify_sha256 = None;
             let mut max_depth = None;
+            let push_store = |list: &mut Vec<StoreKind>, kind: StoreKind| {
+                if !list.contains(&kind) {
+                    list.push(kind);
+                }
+            };
             while let Some(arg) = it.next() {
                 match arg.as_str() {
+                    "--ollama" => push_store(&mut stores, StoreKind::Ollama),
+                    "--hf-cache" => push_store(&mut stores, StoreKind::HfCache),
+                    "--lmstudio" => push_store(&mut stores, StoreKind::LmStudio),
+                    "--all-local" => {
+                        push_store(&mut stores, StoreKind::Ollama);
+                        push_store(&mut stores, StoreKind::HfCache);
+                        push_store(&mut stores, StoreKind::LmStudio);
+                    }
                     "--json" => json = true,
                     "--strict" => strict = true,
                     "--show-template" => show_template = true,
@@ -70,9 +86,15 @@ where
                     }
                 }
             }
-            let p = path.ok_or_else(|| "Missing <path> for scan".to_string())?;
+            if path.is_none() && stores.is_empty() {
+                return Err(
+                    "Missing <path> or store flag (--ollama, --hf-cache, --lmstudio, --all-local) for scan"
+                        .to_string(),
+                );
+            }
             Ok(Commands::Scan {
-                path: p,
+                path,
+                stores,
                 json,
                 strict,
                 show_template,
@@ -108,7 +130,7 @@ pub fn usage() -> String {
         "NusaTilik v",
         env!("CARGO_PKG_VERSION"),
         " — Pre-Flight Static Security Scanner for Local AI Models\n\n\
-USAGE:\n  nusatilik scan <PATH> [--json] [--strict] [--show-template] [--verify-sha256 <HEX>] [--max-depth <N>]\n  nusatilik inspect <FILE> [--json]\n  nusatilik --version\n"
+USAGE:\n  nusatilik scan <PATH> [--json] [--strict] [--show-template] [--verify-sha256 <HEX>] [--max-depth <N>]\n  nusatilik scan [--ollama] [--hf-cache] [--lmstudio] [--all-local] [--json] [--strict] [--show-template]\n  nusatilik inspect <FILE> [--json]\n  nusatilik --version\n"
     )
     .to_string()
 }

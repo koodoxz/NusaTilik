@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
 use nusatilik::cli::{parse_args, Commands};
+use nusatilik::discovery::discover_store_paths;
 use nusatilik::report::Verdict;
-use nusatilik::{audit_single_file, scan_path};
+use nusatilik::{audit_single_file, scan_paths};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -21,17 +23,25 @@ fn main() -> ExitCode {
         }
         Commands::Scan {
             path,
+            stores,
             json,
             strict,
             show_template,
             verify_sha256,
             max_depth,
         } => {
-            if !path.exists() {
-                eprintln!("Error: path does not exist: {}", path.display());
-                return ExitCode::from(3);
+            let mut scan_targets: Vec<PathBuf> = Vec::new();
+            if let Some(p) = &path {
+                if !p.exists() {
+                    eprintln!("Error: path does not exist: {}", p.display());
+                    return ExitCode::from(3);
+                }
+                scan_targets.push(p.clone());
             }
-            let summary = scan_path(&path, max_depth, verify_sha256.as_deref());
+            if !stores.is_empty() {
+                scan_targets.extend(discover_store_paths(&stores));
+            }
+            let summary = scan_paths(&scan_targets, max_depth, verify_sha256.as_deref());
             if json {
                 println!("{}", summary.to_json());
             } else {

@@ -51,6 +51,17 @@ A `PASS` result means static structure and metadata look clean. It is not a guar
 cargo build --release
 ```
 
+### Auto-Discover Local Model Stores (`v1.1.0+`)
+```bash
+# Scan Ollama local blobs (auto-detects extensionless GGUF blobs)
+nusatilik scan --ollama
+
+# Scan HuggingFace cache, LM Studio, or all local stores at once
+nusatilik scan --hf-cache
+nusatilik scan --lmstudio
+nusatilik scan --all-local --strict
+```
+
 ### Scan Files or Directories
 ```bash
 # Scan a directory recursively (e.g., HuggingFace cache or local models)

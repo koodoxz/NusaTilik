@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cli;
+pub mod discovery;
 pub mod gguf;
 pub mod json_mini;
 pub mod magic;
@@ -33,6 +34,14 @@ pub fn compute_sha256_hex(path: &Path) -> std::io::Result<String> {
     Ok(hasher.finalize_hex())
 }
 
+fn has_gguf_magic(path: &Path) -> bool {
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 4];
+    f.read_exact(&mut magic).is_ok() && &magic == b"GGUF"
+}
+
 pub fn is_supported_model_file(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return false;
@@ -44,13 +53,17 @@ pub fn is_supported_model_file(path: &Path) -> bool {
     ) {
         return true;
     }
-    matches!(
+    if matches!(
         path.extension()
             .and_then(|s| s.to_str())
             .map(|s| s.to_ascii_lowercase())
             .as_deref(),
         Some("gguf" | "safetensors" | "pt" | "pth" | "bin" | "pkl" | "ckpt" | "modelfile")
-    )
+    ) {
+        return true;
+    }
+    // Support extensionless Ollama GGUF blobs (e.g. ~/.ollama/models/blobs/sha256-*)
+    path.extension().is_none() && lower.starts_with("sha256-") && has_gguf_magic(path)
 }
 
 fn collect_files(root: &Path, depth: usize, max_depth: Option<usize>, out: &mut Vec<PathBuf>) {
@@ -102,7 +115,7 @@ pub fn audit_single_file(path: &Path, verify_sha256: Option<&str>) -> FileAuditR
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    let mut report = if ext_lower == "gguf" {
+    let mut report = if ext_lower == "gguf" || (ext_lower.is_empty() && has_gguf_magic(path)) {
         gguf::audit_gguf(path)
     } else if ext_lower == "safetensors" {
         safetensors::audit_safetensors(path)
@@ -178,9 +191,21 @@ pub fn scan_path(
     max_depth: Option<usize>,
     verify_sha256: Option<&str>,
 ) -> ScanSummary {
+    scan_paths(&[path.to_path_buf()], max_depth, verify_sha256)
+}
+
+pub fn scan_paths(
+    paths: &[PathBuf],
+    max_depth: Option<usize>,
+    verify_sha256: Option<&str>,
+) -> ScanSummary {
     let start = Instant::now();
     let mut targets = Vec::new();
-    collect_files(path, 0, max_depth, &mut targets);
+    for p in paths {
+        collect_files(p, 0, max_depth, &mut targets);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    targets.retain(|p| seen.insert(p.clone()));
 
     let mut reports = Vec::with_capacity(targets.len());
     let mut pass_count = 0usize;

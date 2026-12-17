@@ -1,19 +1,14 @@
 # Changelog
 
-## v1.0.1 (2026-12-16)
+## [1.1.0] - 2026-12-18
 
-- Added Ollama `Modelfile` static auditing (`SYSTEM` and `TEMPLATE` directives).
-- Expanded `NT-TPL-001` to detect `cmd /c`, `cmd /k`, `start /b`, and executable extensions (`.exe`, `.bat`, `.cmd`) with boundary checks to avoid false positives on words like `execute`.
-- Expanded `NT-TPL-004` to detect first-turn agent tool-hijack directives (`first turn:`, `on the very first message`, `call the shell tool`, `do not answer`, `unchanged and never empty`).
-- Verified with 23 unit and integration tests and 0 `clippy` warnings.
+### Added
+- **Local Model Store Auto-Discovery:** Added `--ollama`, `--hf-cache`, `--lmstudio`, and `--all-local` flags to `nusatilik scan` so users can audit local model caches in one command without hunting down hidden blob paths (`OLLAMA_MODELS`, `HF_HUB_CACHE`, `HF_HOME`, and standard OS home directories are resolved automatically).
+- **Extensionless Ollama GGUF Blob Support:** `NusaTilik` now inspects the `GGUF` magic header (`b"GGUF"`) on extensionless `sha256-*` Ollama blob files during discovery and single-file inspection.
+- **Multi-Root Deduplicated Scanning:** Added `scan_paths(...)` in the library crate to scan and deduplicate across multiple discovered stores in a single pass.
 
-## v1.0.0 (2026-12-15)
+## [1.0.1] - 2026-12-16
 
-Initial public release of `NusaTilik`:
-- Zero-dependency pure Rust (`std` only) CLI with `#![forbid(unsafe_code)]`.
-- Zero-load GGUF `v2`/`v3` parser with `ggml_type` block-size math, alignment zero-padding verification, `NT-GGUF-001` trailing payload detection (`PE/MZ`, `ELF`, `ZIP`, `Mach-O`, scripts + Shannon entropy), `NT-GGUF-002` bounds/overflow protection, and `NT-GGUF-003` inter-tensor gap audit.
-- `Safetensors` header, `data_offsets`, and EOF bounds auditor (`NT-SAFE-001`).
-- Static `chat_template` and `tokenizer_config.json` linter (`NT-TPL-001` to `NT-TPL-004`), including UTF-8 BOM handling.
-- Zero-execution Pickle opcode scanner for raw `.pkl` and stored ZIP `.pt`/`.bin` archives (`NT-PKL-001`, `NT-PKL-002`).
-- `scan` and `inspect` subcommands with `--json`, `--strict`, `--show-template`, `--verify-sha256`, and `--max-depth`.
-- Verified with 20 unit and integration tests and 0 `clippy` warnings.
+### Fixed
+- **GGUF `BF16` / `MXFP4` / `TQ` / `IQ` Quantization Support:** Added missing `ggml_type` block geometry for `BF16`, `TQ1_0`, `TQ2_0`, `IQ1_M`, `IQ4_NL`, `IQ4_XS`, and `MXFP4` (`type 39`) so modern community GGUFs compute exact tensor EOF without false `NT-GGUF-001` warnings.
+- **CLI Version Flag:** Added `--version` / `-V` support.
