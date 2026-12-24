@@ -259,7 +259,9 @@ pub fn audit_safetensors(path: &Path) -> FileAuditReport {
                         findings.push(Finding {
                             rule_id: "NT-SAFE-002".to_string(),
                             severity: Severity::Warn,
-                            message: format!("Unmapped {gap_len}-byte internal gap between tensors"),
+                            message: format!(
+                                "Unmapped {gap_len}-byte internal gap between tensors"
+                            ),
                             evidence: Some(format!(
                                 "signature={sig}, after={max_end_owner}, before={name}"
                             )),

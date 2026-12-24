@@ -170,14 +170,18 @@ fn audit_tensor_proto(
                         (1, 2) => {
                             let s = kr.read_len_delimited()?;
                             if s.len() > MAX_STRING_BYTES {
-                                return Err("external_data key exceeds max string length".to_string());
+                                return Err(
+                                    "external_data key exceeds max string length".to_string()
+                                );
                             }
                             key = String::from_utf8_lossy(s).to_string();
                         }
                         (2, 2) => {
                             let s = kr.read_len_delimited()?;
                             if s.len() > MAX_STRING_BYTES {
-                                return Err("external_data value exceeds max string length".to_string());
+                                return Err(
+                                    "external_data value exceeds max string length".to_string()
+                                );
                             }
                             val = String::from_utf8_lossy(s).to_string();
                         }
@@ -224,7 +228,8 @@ fn audit_tensor_proto(
                             findings.push(Finding {
                                 rule_id: "NT-ONNX-001".to_string(),
                                 severity: Severity::Fail,
-                                message: "ONNX external_data symlink/path escapes model directory".to_string(),
+                                message: "ONNX external_data symlink/path escapes model directory"
+                                    .to_string(),
                                 evidence: Some(format!(
                                     "tensor={display_name}, location={loc:?}, resolved={}",
                                     ct.display()
@@ -261,7 +266,9 @@ fn audit_attribute_proto(
     findings: &mut Vec<Finding>,
 ) -> Result<(), String> {
     if depth > MAX_NESTING_DEPTH {
-        return Err(format!("exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"));
+        return Err(format!(
+            "exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"
+        ));
     }
     let mut r = ProtoReader::new(data, *fields_seen);
     while !r.is_eof() {
@@ -304,7 +311,9 @@ fn audit_node_proto(
     findings: &mut Vec<Finding>,
 ) -> Result<(), String> {
     if depth > MAX_NESTING_DEPTH {
-        return Err(format!("exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"));
+        return Err(format!(
+            "exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"
+        ));
     }
     let mut r = ProtoReader::new(data, *fields_seen);
     while !r.is_eof() {
@@ -339,7 +348,9 @@ fn audit_graph_proto(
     findings: &mut Vec<Finding>,
 ) -> Result<(), String> {
     if depth > MAX_NESTING_DEPTH {
-        return Err(format!("exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"));
+        return Err(format!(
+            "exceeded max ONNX nesting depth ({MAX_NESTING_DEPTH})"
+        ));
     }
     let mut r = ProtoReader::new(data, *fields_seen);
     while !r.is_eof() {

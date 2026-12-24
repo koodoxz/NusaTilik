@@ -20,7 +20,11 @@ fn temp_dir(prefix: &str) -> PathBuf {
 
 fn align_up(v: u64, align: u64) -> u64 {
     let rem = v % align;
-    if rem == 0 { v } else { v + (align - rem) }
+    if rem == 0 {
+        v
+    } else {
+        v + (align - rem)
+    }
 }
 
 fn push_gguf_str(buf: &mut Vec<u8>, s: &str) {
@@ -130,7 +134,11 @@ fn pb_onnx_nested_attr(tensor_bytes: &[u8]) -> Vec<u8> {
 fn gguf_small_gap_with_elf_magic_must_fail() {
     let d = temp_dir("gguf_small_gap");
     let p = d.join("small_gap.gguf");
-    fs::write(&p, build_gguf_with_small_gap(b"\x7fELF\x02\x01\x01\x00PAYLOAD")).unwrap();
+    fs::write(
+        &p,
+        build_gguf_with_small_gap(b"\x7fELF\x02\x01\x01\x00PAYLOAD"),
+    )
+    .unwrap();
 
     let rep = audit_single_file(&p, None);
     let _ = fs::remove_dir_all(&d);
