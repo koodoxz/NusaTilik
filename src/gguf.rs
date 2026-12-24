@@ -368,30 +368,34 @@ pub fn audit_gguf(path: &Path) -> FileAuditReport {
 
     // Read tensor info table
     struct TensorSpan {
+        name: String,
         start: u64,
         end: u64,
     }
     let mut spans = Vec::with_capacity(tensor_count as usize);
 
     for _ in 0..tensor_count {
-        if let Err(e) = skip_gguf_string(&mut r, MAX_KEY_LEN) {
-            findings.push(Finding {
-                rule_id: "NT-GGUF-002".to_string(),
-                severity: Severity::Fail,
-                message: format!("Malformed tensor name: {e}"),
-                evidence: None,
-                offset: None,
-                length: None,
-            });
-            return fail_report(
-                findings,
-                architecture,
-                model_name,
-                tensor_count_out,
-                None,
-                chat_templates,
-            );
-        }
+        let tensor_name = match read_gguf_string(&mut r, MAX_KEY_LEN) {
+            Ok(s) => s,
+            Err(e) => {
+                findings.push(Finding {
+                    rule_id: "NT-GGUF-002".to_string(),
+                    severity: Severity::Fail,
+                    message: format!("Malformed tensor name: {e}"),
+                    evidence: None,
+                    offset: None,
+                    length: None,
+                });
+                return fail_report(
+                    findings,
+                    architecture,
+                    model_name,
+                    tensor_count_out,
+                    None,
+                    chat_templates,
+                );
+            }
+        };
         let n_dims = match read_u32_le(&mut r) {
             Ok(n) if n > 0 && n <= MAX_DIMS => n,
             Ok(n) => {
@@ -586,6 +590,7 @@ pub fn audit_gguf(path: &Path) -> FileAuditReport {
         };
 
         spans.push(TensorSpan {
+            name: tensor_name,
             start: rel_offset,
             end: rel_end,
         });
@@ -613,41 +618,77 @@ pub fn audit_gguf(path: &Path) -> FileAuditReport {
 
     spans.sort_by_key(|s| s.start);
     let mut raw_rel_end: u64 = 0;
+    let mut max_end_owner: &str = "";
 
-    for i in 0..spans.len() {
-        raw_rel_end = raw_rel_end.max(spans[i].end);
-        if i + 1 < spans.len() {
-            if spans[i + 1].start < spans[i].end {
-                findings.push(Finding {
-                    rule_id: "NT-GGUF-002".to_string(),
-                    severity: Severity::Fail,
-                    message: "Overlapping tensor data offsets detected".to_string(),
-                    evidence: None,
-                    offset: tensor_data_start.checked_add(spans[i + 1].start),
-                    length: None,
-                });
-                break;
-            }
-            let expected_next = align_up_checked(spans[i].end, alignment).unwrap_or(spans[i].end);
-            if spans[i + 1].start > expected_next {
-                let gap_len = spans[i + 1].start - expected_next;
-                if gap_len >= 4096 {
-                    let abs_gap = tensor_data_start + expected_next;
-                    let mut sample = vec![0u8; gap_len.min(4096) as usize];
+    for (i, cur) in spans.iter().enumerate() {
+        if i > 0 && cur.start < raw_rel_end {
+            let overlap = raw_rel_end - cur.start;
+            findings.push(Finding {
+                rule_id: "NT-GGUF-002".to_string(),
+                severity: Severity::Fail,
+                message: "Overlapping tensor data offsets detected".to_string(),
+                evidence: Some(format!(
+                    "tensors={} vs {}, overlap_bytes={overlap}",
+                    max_end_owner, cur.name
+                )),
+                offset: tensor_data_start.checked_add(cur.start),
+                length: Some(overlap),
+            });
+            break;
+        }
+        if i > 0 {
+            let expected_next = align_up_checked(raw_rel_end, alignment).unwrap_or(raw_rel_end);
+            if cur.start > expected_next {
+                let gap_len = cur.start - expected_next;
+                if let Some(abs_gap) = tensor_data_start.checked_add(expected_next) {
+                    let sample_len = gap_len.min(4096) as usize;
+                    let mut sample = vec![0u8; sample_len];
                     let _ = r
                         .seek(SeekFrom::Start(abs_gap))
                         .and_then(|_| r.read_exact(&mut sample));
                     let sig = fingerprint_bytes(&sample);
-                    findings.push(Finding {
-                        rule_id: "NT-GGUF-003".to_string(),
-                        severity: Severity::Warn,
-                        message: format!("Unmapped {gap_len}-byte internal gap between tensors"),
-                        evidence: Some(format!("signature={sig}")),
-                        offset: Some(abs_gap),
-                        length: Some(gap_len),
-                    });
+                    let is_exec_sig = matches!(
+                        sig,
+                        "PE/MZ Windows Executable"
+                            | "ELF Executable"
+                            | "Mach-O Executable"
+                            | "ZIP/Archive"
+                            | "Script/Shebang"
+                            | "Shell/PowerShell Script"
+                    );
+                    if is_exec_sig {
+                        findings.push(Finding {
+                            rule_id: "NT-GGUF-003".to_string(),
+                            severity: Severity::Fail,
+                            message: format!(
+                                "Suspicious executable/script payload in unmapped {gap_len}-byte internal gap"
+                            ),
+                            evidence: Some(format!(
+                                "signature={sig}, after={max_end_owner}, before={}",
+                                cur.name
+                            )),
+                            offset: Some(abs_gap),
+                            length: Some(gap_len),
+                        });
+                    } else if gap_len >= 4096 {
+                        findings.push(Finding {
+                            rule_id: "NT-GGUF-003".to_string(),
+                            severity: Severity::Warn,
+                            message: format!("Unmapped {gap_len}-byte internal gap between tensors"),
+                            evidence: Some(format!(
+                                "signature={sig}, after={max_end_owner}, before={}",
+                                cur.name
+                            )),
+                            offset: Some(abs_gap),
+                            length: Some(gap_len),
+                        });
+                    }
                 }
             }
+        }
+        if cur.end >= raw_rel_end {
+            raw_rel_end = cur.end;
+            max_end_owner = cur.name.as_str();
         }
     }
 

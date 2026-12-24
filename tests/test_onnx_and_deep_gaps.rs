@@ -257,12 +257,11 @@ fn onnx_truncated_or_deeply_nested_protobuf_fails_safely() {
     assert!(rep_t.findings.iter().any(|f| f.rule_id == "NT-ONNX-003"));
 
     // Deeply nested GraphProto -> NodeProto -> AttributeProto -> GraphProto (> 16 levels)
-    let mut inner = pb_tensor_external("deep", "weights.bin");
+    let mut inner = Vec::new();
+    pb_bytes(&mut inner, 5, &pb_tensor_external("deep", "weights.bin"));
     for _ in 0..24 {
-        let mut g = Vec::new();
-        pb_bytes(&mut g, 5, &inner); // nest as field 5
         let mut attr = Vec::new();
-        pb_bytes(&mut attr, 8, &g); // AttributeProto.g = 8
+        pb_bytes(&mut attr, 8, &inner); // AttributeProto.g = 8 (GraphProto)
         let mut node = Vec::new();
         pb_bytes(&mut node, 5, &attr); // NodeProto.attribute = 5
         let mut outer_g = Vec::new();

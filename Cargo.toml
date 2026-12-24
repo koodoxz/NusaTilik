@@ -1,8 +1,8 @@
 [package]
 name = "nusatilik"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Zero-dependency pre-flight static binary and metadata security scanner for local AI models (GGUF, Safetensors, Chat Templates, Pickle)"
+description = "Zero-dependency pre-flight static binary and metadata security scanner for local AI models (GGUF, Safetensors, ONNX, Chat Templates, Pickle)"
 license = "MIT"
 readme = "README.md"
 

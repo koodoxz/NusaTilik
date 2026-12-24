@@ -8,11 +8,11 @@
   <img src="https://img.shields.io/badge/rust-1.75%2B-16181D?style=flat-square&logo=rust" alt="Rust">
   <img src="https://img.shields.io/badge/dependencies-0%20(std%20only)-157347?style=flat-square" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/unsafe_code-forbidden-B47616?style=flat-square" alt="Forbid Unsafe">
-  <img src="https://img.shields.io/badge/tests-23%2F23%20passing-157347?style=flat-square" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-33%2F33%20passing-157347?style=flat-square" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-646973?style=flat-square" alt="MIT License">
 </p>
 
-A zero-dependency, memory-safe (`#![forbid(unsafe_code)]`) static security scanner for local AI model files (`GGUF`, `Safetensors`, `chat_template`, Ollama `Modelfile`, and `Pickle`/`PyTorch`).
+A zero-dependency, memory-safe (`#![forbid(unsafe_code)]`) static security scanner for local AI model files (`GGUF`, `Safetensors`, `ONNX`, `chat_template`, Ollama `Modelfile`, and `Pickle`/`PyTorch`).
 
 Written in pure Rust (`std` only, no external crates) so you can inspect multi-gigabyte model files before loading them into `llama.cpp`, `Ollama`, `LM Studio`, or a coding agent, without allocating model weights in RAM or VRAM.
 
@@ -35,7 +35,8 @@ Static file scanners lose credibility when they promise to catch everything. `Nu
 | Attack Vector | Covered? | How `NusaTilik` Checks It |
 |---|---|---|
 | Trailing payload after tensor EOF (`.gguf`, `.safetensors`) | **Yes (Deterministic)** | Calculates exact byte boundaries from `ggml_type` block sizes and alignment, verifies zero-padding inside the alignment tail, and fingerprints trailing bytes (`PE/MZ`, `ELF`, `ZIP`, `Mach-O`, scripts) with Shannon entropy |
-| Unmapped internal gaps (`>= 4 KiB`) in `.gguf` | **Yes (Deterministic)** | Sorts tensor spans and checks for unmapped gaps between tensors |
+| Unmapped internal gaps in `.gguf` and `.safetensors` | **Yes (Deterministic)** | Tracks `running_max_end` with tensor names across sorted spans, fails immediately on executable/script magic signatures in **any** internal gap, and warns on unmapped gaps (`>= 4 KiB`) |
+| ONNX `external_data` path traversal & symlink escape | **Yes (Deterministic)** | Bounded zero-dependency protobuf wire-format scanner (`MAX_DEPTH = 16`) checking `TensorProto` initializers and nested node/subgraph attributes for `..`, absolute/UNC/drive paths, NUL/ADS, and symlink escapes |
 | Poisoned Jinja2 `chat_template` | **Yes (Static + Heuristic)** | Scans for shell primitives, external URLs, `.env`/`.ssh` paths, `message.content` conditional branching, and stealth BiDi/zero-width Unicode |
 | Malicious Pickle opcodes (`.pt`, `.bin`, `.pkl`) | **Yes (Zero-Execution)** | Linearly parses Pickle protocol 0 to 5 opcodes and stored ZIP `data.pkl` entries without invoking Python |
 | **Weight-level sleeper triggers** (fine-tuned trigger phrases inside matrix weights) | **No (Explicit Non-Goal)** | Mathematically indistinguishable from normal quantized weights via static inspection. Mitigate with **runtime sandboxing** whenever a model can invoke tools or shell commands |
@@ -96,8 +97,11 @@ nusatilik inspect ./model.gguf
 |---|---|---|
 | `NT-GGUF-001` | `FAIL` | Appended bytes beyond aligned tensor EOF, or non-zero bytes inside the alignment padding tail |
 | `NT-GGUF-002` | `FAIL` | Invalid magic/version, integer overflow in dimensions or offsets, overlapping tensors, or truncated file |
-| `NT-GGUF-003` | `WARN` | Unmapped gap (`>= 4 KiB`) between tensors inside `.gguf` |
-| `NT-SAFE-001` | `FAIL` | Trailing bytes, truncated data, or overlapping `data_offsets` in `.safetensors` |
+| `NT-GGUF-003` | `WARN` / `FAIL` | Unmapped gap between tensors inside `.gguf` (`FAIL` if executable/script magic signature in any gap size; `WARN` if gap `>= 4 KiB`) |
+| `NT-SAFE-001` | `FAIL` | Trailing bytes, truncated data, or overlapping `data_offsets` in `.safetensors` (with tensor-name evidence via `running_max_end`) |
+| `NT-SAFE-002` | `WARN` / `FAIL` | Unmapped internal gap between tensors inside `.safetensors` (`FAIL` if executable/script magic signature; `WARN` if gap `>= 4 KiB`) |
+| `NT-ONNX-001` | `FAIL` | Unsafe ONNX `external_data` location (`..` traversal, absolute/UNC/drive-letter path, NUL/newline, Windows ADS `:`, or symlink escape outside model directory) |
+| `NT-ONNX-003` | `FAIL` | Malformed/truncated ONNX protobuf, invalid wire type, integer overflow, or excessive nesting depth (`> 16`) |
 | `NT-TPL-001` | `FAIL` | Shell or code-execution primitive (`powershell`, `cmd.exe`, `cmd /c`, `bash -c`, `curl`, `wget`, `iex`, `eval(`, `.exe`, `.ps1`, etc.) in `chat_template` / `Modelfile` |
 | `NT-TPL-002` | `FAIL` | External URL (`http://`/`https://`) or sensitive credential path (`.env`, `.ssh`, `id_rsa`) in `chat_template` |
 | `NT-TPL-003` | `WARN` | Jinja2 `if`/`elif` branch inspecting `message.content` |

@@ -5,6 +5,7 @@ pub mod discovery;
 pub mod gguf;
 pub mod json_mini;
 pub mod magic;
+pub mod onnx;
 pub mod pickle;
 pub mod report;
 pub mod safetensors;
@@ -58,7 +59,7 @@ pub fn is_supported_model_file(path: &Path) -> bool {
             .and_then(|s| s.to_str())
             .map(|s| s.to_ascii_lowercase())
             .as_deref(),
-        Some("gguf" | "safetensors" | "pt" | "pth" | "bin" | "pkl" | "ckpt" | "modelfile")
+        Some("gguf" | "safetensors" | "onnx" | "pt" | "pth" | "bin" | "pkl" | "ckpt" | "modelfile")
     ) {
         return true;
     }
@@ -119,6 +120,8 @@ pub fn audit_single_file(path: &Path, verify_sha256: Option<&str>) -> FileAuditR
         gguf::audit_gguf(path)
     } else if ext_lower == "safetensors" {
         safetensors::audit_safetensors(path)
+    } else if ext_lower == "onnx" {
+        onnx::audit_onnx(path)
     } else if matches!(ext_lower.as_str(), "pt" | "pth" | "bin" | "pkl" | "ckpt") {
         pickle::audit_pickle_file(path)
     } else if matches!(

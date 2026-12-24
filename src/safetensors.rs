@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::json_mini::{parse_json, JsonVal};
@@ -128,7 +128,7 @@ pub fn audit_safetensors(path: &Path) -> FileAuditReport {
 
     let mut max_end: u64 = 0;
     let mut count: u64 = 0;
-    let mut spans: Vec<(u64, u64)> = Vec::new();
+    let mut spans: Vec<(u64, u64, String)> = Vec::new();
 
     for (k, v) in obj {
         if k == "__metadata__" {
@@ -200,34 +200,90 @@ pub fn audit_safetensors(path: &Path) -> FileAuditReport {
             return make_report(findings, Some(count), None);
         }
         max_end = max_end.max(s1);
-        spans.push((s0, s1));
+        spans.push((s0, s1, k.clone()));
     }
 
     let tensor_count = Some(count);
     spans.sort_by_key(|x| x.0);
-    for w in spans.windows(2) {
-        if w[1].0 < w[0].1 {
+    let data_base = 8u64.checked_add(header_len);
+    let mut running_max_end: u64 = 0;
+    let mut max_end_owner: &str = "";
+
+    for (i, (s0, s1, name)) in spans.iter().enumerate() {
+        if i > 0 && *s0 < running_max_end {
+            let overlap = running_max_end - *s0;
             findings.push(Finding {
                 rule_id: "NT-SAFE-001".to_string(),
                 severity: Severity::Fail,
                 message: "Overlapping data_offsets in safetensors".to_string(),
-                evidence: None,
-                offset: Some(8 + header_len + w[1].0),
-                length: None,
+                evidence: Some(format!(
+                    "tensors={max_end_owner} vs {name}, overlap_bytes={overlap}"
+                )),
+                offset: data_base.and_then(|b| b.checked_add(*s0)),
+                length: Some(overlap),
             });
             break;
         }
+        if i > 0 && *s0 > running_max_end {
+            let gap_len = *s0 - running_max_end;
+            if let Some(abs_gap) = data_base.and_then(|b| b.checked_add(running_max_end)) {
+                if abs_gap.saturating_add(gap_len) <= file_size {
+                    let mut sample = vec![0u8; gap_len.min(4096) as usize];
+                    let _ = r
+                        .seek(SeekFrom::Start(abs_gap))
+                        .and_then(|_| r.read_exact(&mut sample));
+                    let sig = fingerprint_bytes(&sample);
+                    let is_exec_sig = matches!(
+                        sig,
+                        "PE/MZ Windows Executable"
+                            | "ELF Executable"
+                            | "Mach-O Executable"
+                            | "ZIP/Archive"
+                            | "Script/Shebang"
+                            | "Shell/PowerShell Script"
+                    );
+                    if is_exec_sig {
+                        findings.push(Finding {
+                            rule_id: "NT-SAFE-002".to_string(),
+                            severity: Severity::Fail,
+                            message: format!(
+                                "Suspicious executable/script payload in unmapped {gap_len}-byte internal gap"
+                            ),
+                            evidence: Some(format!(
+                                "signature={sig}, after={max_end_owner}, before={name}"
+                            )),
+                            offset: Some(abs_gap),
+                            length: Some(gap_len),
+                        });
+                    } else if gap_len >= 4096 {
+                        findings.push(Finding {
+                            rule_id: "NT-SAFE-002".to_string(),
+                            severity: Severity::Warn,
+                            message: format!("Unmapped {gap_len}-byte internal gap between tensors"),
+                            evidence: Some(format!(
+                                "signature={sig}, after={max_end_owner}, before={name}"
+                            )),
+                            offset: Some(abs_gap),
+                            length: Some(gap_len),
+                        });
+                    }
+                }
+            }
+        }
+        if *s1 >= running_max_end {
+            running_max_end = *s1;
+            max_end_owner = name.as_str();
+        }
     }
 
-    if let Some(exp) = 8u64
-        .checked_add(header_len)
-        .and_then(|v| v.checked_add(max_end))
-    {
+    if let Some(exp) = data_base.and_then(|v| v.checked_add(max_end)) {
         expected_eof = Some(exp);
         if file_size > exp {
             let extra = file_size - exp;
             let mut tail = vec![0u8; extra.min(4096) as usize];
-            let _ = r.read_exact(&mut tail);
+            let _ = r
+                .seek(SeekFrom::Start(exp))
+                .and_then(|_| r.read_exact(&mut tail));
             let sig = fingerprint_bytes(&tail);
             findings.push(Finding {
                 rule_id: "NT-SAFE-001".to_string(),
