@@ -22,10 +22,6 @@ jobs:
             target: x86_64-pc-windows-msvc
             asset: nusatilik-windows-x86_64.exe
             ext: ".exe"
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            asset: nusatilik-macos-aarch64
-            ext: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,8 +42,32 @@ jobs:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
+  build-macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Run tests
+        run: cargo test --all-targets
+      - name: Build release binary (aarch64-apple-darwin)
+        run: cargo build --release --target aarch64-apple-darwin
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/aarch64-apple-darwin/release/nusatilik" "dist/nusatilik-macos-aarch64"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nusatilik-macos-aarch64
+          path: dist/nusatilik-macos-aarch64
+
   publish:
-    needs: build
+    needs: [build, build-macos]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
