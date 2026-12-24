@@ -4,53 +4,73 @@ All notable changes to **NusaTilik** are documented in this file.
 
 ## [v1.2.0] - 2026-12-24
 
+### New Features
+
+- **ONNX `external_data` path traversal & symlink escape scanner**: `nusatilik scan` now natively inspects `.onnx` models using a zero-dependency, bounded protobuf wire-format parser (`MAX_NESTING_DEPTH = 16`, `MAX_PROTO_FIELDS = 500,000`). Flags `..` traversal, absolute/UNC/drive paths, NUL/control bytes, Windows ADS (`:`), and symlink escapes outside the model directory. See [Rule Reference](https://github.com/koodoxz/NusaTilik/blob/v1.2.0/README.md#rule-reference).
+- **Deep tensor overlap & unmapped internal gap detection (`.gguf` and `.safetensors`)**: Tracks `running_max_end` across sorted spans to catch non-adjacent overlaps with both tensor names and `overlap_bytes` in evidence, and fails immediately when executable/script magic signatures (`PE/MZ`, `ELF`, `Mach-O`, `ZIP`, shebang, PowerShell) are hidden inside **any** internal gap—even below `4 KiB`.
+
 ### Added
-- **ONNX `external_data` Security Scanner (`src/onnx.rs`)**: Zero-dependency, bounded protobuf wire-format scanner (`MAX_ONNX_BYTES = 512 MiB`, `MAX_NESTING_DEPTH = 16`, `MAX_PROTO_FIELDS = 500_000`, `MAX_STRING_BYTES = 1 MiB`) inspecting `GraphProto.initializer` and nested `NodeProto -> AttributeProto -> t/tensors/g/graphs`.
-- **`NT-ONNX-001` (`FAIL`)**: Blocks path traversal (`..` with `/` or `\`), absolute/UNC/drive-letter paths, NUL/control newlines, Windows ADS (`:`), and symlink/path escapes outside the model directory via `canonicalize`.
-- **`NT-ONNX-003` (`FAIL`)**: Flags truncated/malformed ONNX protobuf, invalid wire types, integer/varint overflows, and excessive nesting depth (`> 16`).
-- **`NT-SAFE-002` (`WARN` / `FAIL`)**: Detects unmapped internal gaps between tensors in `.safetensors` (`FAIL` on executable/script magic signatures in any gap size; `WARN` on gaps `>= 4 KiB`).
+
+- Added `src/onnx.rs` (`#![forbid(unsafe_code)]`, zero external crates) scanning `GraphProto.initializer` and recursively `NodeProto -> AttributeProto -> t/tensors/g/graphs`
+- Added `NT-ONNX-001` (`FAIL`) for unsafe `external_data` locations (`..` with `/` or `\`, absolute/UNC/drive-letter paths, NUL/newline, Windows ADS `:`, and `canonicalize` symlink escape checks)
+- Added `NT-ONNX-003` (`FAIL`) for malformed/truncated ONNX protobufs, invalid wire types, varint/length overflows, and nesting depth `> 16`
+- Added `NT-SAFE-002` (`WARN` / `FAIL`) for unmapped internal gaps between tensors in `.safetensors` (`FAIL` on executable/script magic signatures in any gap size; `WARN` on gaps `>= 4 KiB`)
+- Added 7 integration tests in `tests/test_onnx_and_deep_gaps.rs` covering small-gap ELF/PE injection, non-adjacent overlaps, ONNX traversal variants, nested node attributes, and truncated/deeply-nested protobuf DoS protection (`33/33` tests passing)
 
 ### Changed
-- **Deep Tensor Overlap & Gap Checks (`src/gguf.rs`, `src/safetensors.rs`)**:
-  - Replaced adjacent-only span checks with `running_max_end` tracking to catch non-adjacent tensor overlaps and include both tensor names plus `overlap_bytes` in `evidence`.
-  - Tightened `NT-GGUF-003` so executable/script magic signatures (`PE/MZ`, `ELF`, `Mach-O`, `ZIP/Archive`, `Script/Shebang`, `Shell/PowerShell`) trigger `FAIL` even in small internal gaps (`< 4 KiB`), while preserving `WARN` for gaps `>= 4 KiB`.
-  - Used `checked_add` for absolute gap/offset calculations and added explicit `seek(SeekFrom::Start(exp))` before Safetensors tail reads.
-- Updated `README.md` rule reference, threat model, and test badge (`33/33 passing`).
 
-### Verified
-- `cargo test`: `33 passed, 0 failed`
-- `cargo clippy --all-targets -- -D warnings`: exit `0`
-- `cargo build --release`: exit `0` (`nusatilik 1.2.0`)
+- Updated `src/gguf.rs` and `src/safetensors.rs` to track `running_max_end` and tensor names instead of adjacent-only span comparisons
+- Tightened `NT-GGUF-003` to `FAIL` immediately on executable/script magic signatures in small internal gaps (`< 4 KiB`) while preserving `WARN` for unmapped gaps `>= 4 KiB`
+- Replaced unchecked offset arithmetic with `checked_add` on internal gap offsets and added explicit `seek(SeekFrom::Start(exp))` before reading `.safetensors` trailing bytes
+- Updated `README.md` threat model, rule reference, and test badge (`33/33 passing`)
 
 ---
 
 ## [v1.1.0] - 2026-12-17
 
+### New Features
+
+- **Local model store auto-discovery**: Scan local model caches in one command with `--ollama`, `--hf-cache`, `--lmstudio`, or `--all-local` without hunting for cache paths manually. See [Auto-Discover Local Model Stores](https://github.com/koodoxz/NusaTilik/blob/v1.1.0/README.md#auto-discover-local-model-stores-v110).
+- **Extensionless Ollama GGUF blob detection**: Automatically detects `sha256-*` Ollama blobs via GGUF magic header inspection even when no `.gguf` extension is present.
+
 ### Added
-- **Local Model Store Auto-Discovery**: Added `--ollama`, `--hf-cache`, `--lmstudio`, and `--all-local` flags to automatically discover and scan local model stores.
-- **Extensionless Ollama GGUF Blobs**: Detects `sha256-*` Ollama blobs via GGUF magic header inspection even without a `.gguf` extension.
+
+- Added `src/discovery.rs` and CLI flags `--ollama`, `--hf-cache`, `--lmstudio`, and `--all-local`
+- Added `--version` CLI flag displaying the version from `Cargo.toml`
 
 ### Fixed
-- Added `--version` CLI flag and read banner version dynamically from `Cargo.toml`.
+
+- Fixed CLI banner version being hardcoded instead of reading `CARGO_PKG_VERSION`
 
 ---
 
 ## [v1.0.1] - 2026-12-17
 
+### New Features
+
+- **Ollama `Modelfile` auditing**: Scans `Modelfile` `SYSTEM` prompts and embedded templates with the same static injection rules used for GGUF and `tokenizer_config.json`.
+- **First-turn tool-hijack detection**: Flags hidden prompt directives that force tool/shell execution on the user's first turn (`first turn:`, `call the shell tool`, `do not answer`).
+
 ### Added
-- **Ollama `Modelfile` Auditing**: Scans `Modelfile` `SYSTEM` prompts and embedded templates with existing template security rules.
-- **First-Turn Tool-Hijack Detection**: Expanded `NT-TPL-004` to flag hidden directives such as `first turn:`, `call the shell tool`, and `do not answer`.
+
+- Added `Modelfile` parser and audit entry point in `src/template_audit.rs`
+- Expanded `NT-TPL-004` heuristics and added unit/integration tests for poisoned `Modelfile` and tool-hijack prompts
 
 ### Changed
-- Updated companion project link in `README.md` to `github.com/koodoxz/NusaSLM`.
+
+- Updated companion project link in `README.md` to `github.com/koodoxz/NusaSLM`
 
 ---
 
 ## [v1.0.0] - 2026-12-17
 
+### New Features
+
+- **Zero-dependency pre-flight static security scanner for local AI models**: Pure Rust (`#![forbid(unsafe_code)]`, `std` only) CLI inspecting multi-gigabyte `GGUF`, `Safetensors`, `chat_template`, and `Pickle`/`PyTorch` files without loading model weights into RAM or VRAM.
+
 ### Added
-- Initial zero-dependency, pure Rust (`#![forbid(unsafe_code)]`) pre-flight static security scanner for local AI models.
-- **GGUF Auditor (`NT-GGUF-001`..`003`)**: Exact `ggml_type` byte-size math, alignment tail zero-padding verification, trailing payload fingerprinting (`PE/MZ`, `ELF`, `ZIP`, `Mach-O`, scripts) with Shannon entropy, overlap checks, and unmapped `>= 4 KiB` internal gap warnings.
-- **Safetensors & Pickle/PyTorch Auditors (`NT-SAFE-001`, `NT-PKL-001`..`002`)**: JSON header/EOF bounds validation and zero-execution Pickle protocol 0–5 opcode inspection (including ZIP-wrapped `data.pkl`).
-- **Chat Template Auditor (`NT-TPL-001`..`004`)**: Detects shell/code-execution primitives, external URLs, sensitive credential paths, `message.content` Jinja2 branching, and stealth BiDi/zero-width Unicode.
-- **CLI & Integrity**: `scan`, `inspect`, `--json`, `--strict`, `--show-template`, `--verify-sha256`, and deterministic exit codes (`0` PASS, `1` WARN with `--strict`, `2` FAIL, `3` Error).
+
+- Added GGUF auditor (`NT-GGUF-001`..`003`) with exact `ggml_type` byte-size calculation, alignment tail zero-padding verification, trailing payload fingerprinting (`PE/MZ`, `ELF`, `ZIP`, `Mach-O`, scripts) with Shannon entropy, overlap checks, and `>= 4 KiB` internal gap warnings
+- Added Safetensors (`NT-SAFE-001`) and zero-execution Pickle/PyTorch (`NT-PKL-001`..`002`) protocol 0–5 opcode scanner (including ZIP-wrapped `data.pkl`)
+- Added Jinja2 `chat_template` auditor (`NT-TPL-001`..`004`) detecting shell/code primitives, external URLs, credential paths, `message.content` branching, and stealth BiDi/zero-width Unicode
+- Added `scan`, `inspect`, `--json`, `--strict`, `--show-template`, `--verify-sha256`, and deterministic exit codes (`0` PASS, `1` WARN with `--strict`, `2` FAIL, `3` Error)
